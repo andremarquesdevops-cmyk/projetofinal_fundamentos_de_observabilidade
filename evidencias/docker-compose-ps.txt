@@ -1,0 +1,11 @@
+$ docker compose ps
+NAME                                         IMAGE                            COMMAND                  SERVICE          CREATED         STATUS                   PORTS
+cafeteria-observabilidade-alloy-1            grafana/alloy:v1.4.3             "/bin/alloy run --se…"   alloy            5 minutes ago   Up 5 minutes             0.0.0.0:12345->12345/tcp, [::]:12345->12345/tcp
+cafeteria-observabilidade-estoque-api-1      cafeteria/estoque-api:1.0.0      "gunicorn --bind 0.0…"   estoque-api      5 minutes ago   Up 5 minutes (healthy)   8000/tcp
+cafeteria-observabilidade-grafana-1          grafana/grafana:11.3.0           "/run.sh"                grafana          5 minutes ago   Up 56 seconds            0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp
+cafeteria-observabilidade-loadgen-1          cafeteria/loadgen:1.0.0          "python loadgen.py"      loadgen          5 minutes ago   Up 5 minutes             
+cafeteria-observabilidade-loki-1             grafana/loki:3.2.1               "/usr/bin/loki -conf…"   loki             5 minutes ago   Up 5 minutes             3100/tcp
+cafeteria-observabilidade-pagamentos-api-1   cafeteria/pagamentos-api:1.0.0   "gunicorn --bind 0.0…"   pagamentos-api   5 minutes ago   Up 5 minutes (healthy)   8000/tcp
+cafeteria-observabilidade-pedidos-api-1      cafeteria/pedidos-api:1.0.0      "gunicorn --bind 0.0…"   pedidos-api      5 minutes ago   Up 5 minutes (healthy)   0.0.0.0:8080->8000/tcp, [::]:8080->8000/tcp
+cafeteria-observabilidade-prometheus-1       prom/prometheus:v2.55.1          "/bin/prometheus --c…"   prometheus       5 minutes ago   Up 5 minutes             0.0.0.0:9090->9090/tcp, [::]:9090->9090/tcp
+cafeteria-observabilidade-tempo-1            grafana/tempo:2.6.1              "/tempo -config.file…"   tempo            5 minutes ago   Up 5 minutes             

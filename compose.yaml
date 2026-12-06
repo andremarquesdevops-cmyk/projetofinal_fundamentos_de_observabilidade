@@ -1,0 +1,176 @@
+name: cafeteria-observabilidade
+
+x-app: &app
+  restart: unless-stopped
+  depends_on:
+    alloy:
+      condition: service_started
+  networks: [obs]
+
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_TRACES_SAMPLER: parentbased_always_on
+  OTEL_PROPAGATORS: tracecontext,baggage
+  LOG_LEVEL: INFO
+
+services:
+  pedidos-api:
+    <<: *app
+    build:
+      context: ./apps
+      args:
+        APP: pedidos
+    image: cafeteria/pedidos-api:1.0.0
+    labels:
+      logging: "alloy"
+      service: "pedidos-api"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: pedidos-api  # igual ao label service
+      ESTOQUE_URL: http://estoque-api:8000
+      PAGAMENTOS_URL: http://pagamentos-api:8000
+    ports:
+      - "8080:8000"
+    depends_on:
+      alloy:
+        condition: service_started
+      estoque-api:
+        condition: service_healthy
+      pagamentos-api:
+        condition: service_healthy
+
+  estoque-api:
+    <<: *app
+    build:
+      context: ./apps
+      args:
+        APP: estoque
+    image: cafeteria/estoque-api:1.0.0
+    labels:
+      logging: "alloy"
+      service: "estoque-api"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: estoque-api
+      REPOSICAO_SEGUNDOS: "45"
+
+  pagamentos-api:
+    <<: *app
+    build:
+      context: ./apps
+      args:
+        APP: pagamentos
+    image: cafeteria/pagamentos-api:1.0.0
+    labels:
+      logging: "alloy"
+      service: "pagamentos-api"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: pagamentos-api
+      TAXA_RECUSA: "0.08"
+      TAXA_FALHA: "0.05"
+
+  loadgen:
+    build:
+      context: ./apps/loadgen
+    image: cafeteria/loadgen:1.0.0
+    restart: unless-stopped
+    environment:
+      ALVO: http://pedidos-api:8000
+      RPS: "4"
+    depends_on:
+      pedidos-api:
+        condition: service_healthy
+    networks: [obs]
+
+  alloy:
+    image: grafana/alloy:v1.4.3
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "12345:12345"
+    depends_on:
+      - loki
+      - tempo
+    restart: unless-stopped
+    networks: [obs]
+
+  loki:
+    image: grafana/loki:3.2.1
+    command: -config.file=/etc/loki/loki.yaml
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+    networks: [obs]
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    command: -config.file=/etc/tempo/tempo.yaml
+    user: "0"  # permissão no volume
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+    networks: [obs]
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2d
+      - --web.enable-remote-write-receiver  # métricas do tempo (service graph)
+      - --enable-feature=exemplar-storage
+      - --enable-feature=native-histograms
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+    networks: [obs]
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: dark
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/cafeteria-red.json
+      GF_FEATURE_TOGGLES_ENABLE: traceqlEditor,traceToMetrics
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
+    restart: unless-stopped
+    networks: [obs]
+
+networks:
+  obs:
+    name: cafeteria-obs
+
+volumes:
+  loki-data:
+  tempo-data:
+  prometheus-data:
+  grafana-data:
